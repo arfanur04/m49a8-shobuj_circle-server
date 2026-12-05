@@ -240,6 +240,22 @@ app.post("/api/events/:id/join", requireAuth, loadEvent, async (req, res) => {
 	res.status(201).json({ message: "Joined." });
 });
 
+// Private: update own event
+app.put("/api/events/:id", requireAuth, loadEvent, async (req, res) => {
+	if (req.event.creatorEmail !== req.user.email) {
+		return res
+			.status(403)
+			.json({ message: "You can only update your own events." });
+	}
+	const { data, error } = validateEvent(req.body, req.event.eventDate);
+	if (error) return res.status(400).json({ message: error });
+	await events.updateOne(
+		{ _id: req.event._id },
+		{ $set: { ...data, updatedAt: new Date() } },
+	);
+	res.json({ message: "Updated." });
+});
+
 // ---------- Errors ----------
 app.use((req, res) => {
 	res.status(404).json({ message: "Route not found." });
