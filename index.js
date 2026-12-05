@@ -177,6 +177,29 @@ app.get("/api/events/joined", requireAuth, async (req, res) => {
 	res.json(list.map(toPublic));
 });
 
+// Public: event details
+app.get("/api/events/:id", loadEvent, async (req, res) => {
+	const participants = await joins.countDocuments({ eventId: req.event._id });
+	res.json({ ...toPublic(req.event), participants });
+});
+
+// Private: has this user joined, or created, the event?
+app.get(
+	"/api/events/:id/membership",
+	requireAuth,
+	loadEvent,
+	async (req, res) => {
+		const joined = await joins.findOne({
+			eventId: req.event._id,
+			userEmail: req.user.email,
+		});
+		res.json({
+			joined: Boolean(joined),
+			isCreator: req.event.creatorEmail === req.user.email,
+		});
+	},
+);
+
 // ---------- Errors ----------
 app.use((req, res) => {
 	res.status(404).json({ message: "Route not found." });
