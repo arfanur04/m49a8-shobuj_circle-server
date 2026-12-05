@@ -156,6 +156,27 @@ app.get("/api/events/mine", requireAuth, async (req, res) => {
 	);
 });
 
+// Private: events joined by the logged-in user, sorted by event date
+app.get("/api/events/joined", requireAuth, async (req, res) => {
+	const list = await joins
+		.aggregate([
+			{ $match: { userEmail: req.user.email } },
+			{
+				$lookup: {
+					from: "events",
+					localField: "eventId",
+					foreignField: "_id",
+					as: "event",
+				},
+			},
+			{ $unwind: "$event" },
+			{ $replaceRoot: { newRoot: "$event" } },
+			{ $sort: { eventDate: 1 } },
+		])
+		.toArray();
+	res.json(list.map(toPublic));
+});
+
 // ---------- Errors ----------
 app.use((req, res) => {
 	res.status(404).json({ message: "Route not found." });
