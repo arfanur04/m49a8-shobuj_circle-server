@@ -200,6 +200,21 @@ app.get(
 	},
 );
 
+// Private: create an event
+app.post("/api/events", requireAuth, async (req, res) => {
+	const { data, error } = validateEvent(req.body);
+	if (error) return res.status(400).json({ message: error });
+	const now = new Date();
+	const { insertedId } = await events.insertOne({
+		...data,
+		creatorEmail: req.user.email, // taken from the verified token, never from the body
+		creatorName: req.user.name,
+		createdAt: now,
+		updatedAt: now,
+	});
+	res.status(201).json({ _id: insertedId });
+});
+
 // ---------- Errors ----------
 app.use((req, res) => {
 	res.status(404).json({ message: "Route not found." });
