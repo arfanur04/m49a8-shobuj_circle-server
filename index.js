@@ -256,6 +256,18 @@ app.put("/api/events/:id", requireAuth, loadEvent, async (req, res) => {
 	res.json({ message: "Updated." });
 });
 
+// Private: delete own event
+app.delete("/api/events/:id", requireAuth, loadEvent, async (req, res) => {
+	if (req.event.creatorEmail !== req.user.email) {
+		return res
+			.status(403)
+			.json({ message: "You can only delete your own events." });
+	}
+	await events.deleteOne({ _id: req.event._id });
+	await joins.deleteMany({ eventId: req.event._id });
+	res.json({ message: "Deleted." });
+});
+
 // ---------- Errors ----------
 app.use((req, res) => {
 	res.status(404).json({ message: "Route not found." });
