@@ -130,17 +130,20 @@ app.get("/", (req, res) => {
 });
 
 // ---------- Routes ----------
-// Public: upcoming events, soonest first. ?limit=6 is used by the home page
+// Public: upcoming events by default, ?limit=6, ?past=true for past events
 app.get("/api/events", async (req, res) => {
 	const limit = Math.min(
 		Math.max(Math.trunc(Number(req.query.limit)) || 0, 0),
 		100,
 	);
+	const past = req.query.past === "true";
+
 	const list = await events
-		.find({ eventDate: { $gte: today() } })
-		.sort({ eventDate: 1, createdAt: -1 })
+		.find({ eventDate: past ? { $lt: today() } : { $gte: today() } })
+		.sort({ eventDate: past ? -1 : 1, createdAt: -1 })
 		.limit(limit) // 0 means no limit
 		.toArray();
+
 	res.json(list.map(toPublic));
 });
 
