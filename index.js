@@ -146,6 +146,16 @@ app.get("/api/events", async (req, res) => {
 	res.json(list.map(toPublic));
 });
 
+// Private: events created by the logged-in user
+app.get("/api/events/mine", requireAuth, async (req, res) => {
+	res.json(
+		await events
+			.find({ creatorEmail: req.user.email })
+			.sort({ eventDate: 1 })
+			.toArray(),
+	);
+});
+
 // ---------- Errors ----------
 app.use((req, res) => {
 	res.status(404).json({ message: "Route not found." });
