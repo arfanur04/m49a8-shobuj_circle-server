@@ -89,8 +89,6 @@ const jwks = createRemoteJWKSet(new URL(`${CLIENT_URL}/api/auth/jwks`));
 
 async function requireAuth(req, res, next) {
 	const [scheme, token] = (req.headers.authorization || "").split(" ");
-	console.log(`🚀 ~ scheme:`, scheme);
-	console.log("token", token);
 	if (scheme !== "Bearer" || !token) {
 		return res.status(401).json({ message: "Please log in to continue." });
 	}
@@ -288,3 +286,5 @@ await events.createIndex({ eventDate: 1 });
 await events.createIndex({ creatorEmail: 1 });
 await joins.createIndex({ eventId: 1, userEmail: 1 }, { unique: true });
 app.listen(PORT, () => console.log(`API running on port ${PORT}`));
+
+export default app;
