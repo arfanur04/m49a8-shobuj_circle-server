@@ -1,96 +1,168 @@
-import express from "express";
 import "dotenv/config";
+import cors from "cors";
+import express from "express";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import { MongoClient, ObjectId } from "mongodb";
 
-const app = express();
-const port = 8000;
+// ---------- Configuration (secrets come from .env) ----------
+for (const name of ["MONGODB_URI", "CLIENT_URL"]) {
+	if (!process.env[name])
+		throw new Error(`Missing environment variable: ${name}`);
+}
+const PORT = Number(process.env.PORT) || 5000;
+const DB_NAME = process.env.DB_NAME || "shobuj_circle";
+const CLIENT_URL = process.env.CLIENT_URL.replace(/\/$/, "");
 
+// ---------- Database ----------
 const client = new MongoClient(process.env.MONGODB_URI);
+const db = client.db(DB_NAME);
+const events = db.collection("events");
+const joins = db.collection("joins");
 
-export async function connectToMongoDB() {
+// ---------- Helpers ----------
+const EVENT_TYPES = [
+	"Cleanup",
+	"Plantation",
+	"Donation",
+	"Health Camp",
+	"Education",
+	"Awareness",
+];
+
+// Today's date in Bangladesh as YYYY-MM-DD
+const today = () =>
+	new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(
+		new Date(),
+	);
+
+const parseId = (value) =>
+	/^[a-f\d]{24}$/i.test(value) ? new ObjectId(value) : null;
+
+// Public responses never expose the creator's email
+const toPublic = ({ creatorEmail, ...event }) => event;
+
+function isRealDate(value) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+	const date = new Date(`${value}T00:00:00Z`);
+	return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+function isHttpUrl(value) {
 	try {
-		await client.connect();
-		console.log("You successfully connected to MongoDB!");
-		return client;
-	} catch (err) {
-		console.dir(err);
+		return ["http:", "https:"].includes(new URL(value).protocol);
+	} catch {
+		return false;
 	}
 }
 
-const mongoClient = await connectToMongoDB();
-const db = mongoClient.db("m49a8-server");
-const productsCollection = db.collection("products");
-const userCollection = db.collection("users");
+// currentDate lets an update keep its existing date unchanged
+function validateEvent(body, currentDate) {
+	const text = (key) =>
+		typeof body?.[key] === "string" ? body[key].trim() : "";
+	const data = {
+		title: text("title"),
+		description: text("description"),
+		eventType: text("eventType"),
+		thumbnail: text("thumbnail"),
+		location: text("location"),
+		eventDate: text("eventDate"),
+	};
+	if (data.title.length < 5 || data.title.length > 100)
+		return { error: "Title must be 5 to 100 characters." };
+	if (data.description.length < 20 || data.description.length > 2000)
+		return { error: "Description must be 20 to 2000 characters." };
+	if (!EVENT_TYPES.includes(data.eventType))
+		return { error: "Choose a valid event type." };
+	if (!isHttpUrl(data.thumbnail))
+		return { error: "Thumbnail must be a valid image URL." };
+	if (data.location.length < 3 || data.location.length > 150)
+		return { error: "Location must be 3 to 150 characters." };
+	if (!isRealDate(data.eventDate))
+		return { error: "Choose a valid event date." };
+	if (data.eventDate !== currentDate && data.eventDate <= today())
+		return { error: "Event date must be in the future." };
+	return { data };
+}
+
+// ---------- JWT middleware ----------
+const jwks = createRemoteJWKSet(new URL(`${CLIENT_URL}/api/auth/jwks`));
+
+async function requireAuth(req, res, next) {
+	const [scheme, token] = (req.headers.authorization || "").split(" ");
+	console.log(`🚀 ~ scheme:`, scheme);
+	console.log("token", token);
+	if (scheme !== "Bearer" || !token) {
+		return res.status(401).json({ message: "Please log in to continue." });
+	}
+	try {
+		const { payload } = await jwtVerify(token, jwks, {
+			issuer: CLIENT_URL,
+			audience: CLIENT_URL,
+		});
+		if (typeof payload.email !== "string")
+			throw new Error("Token has no email");
+		req.user = {
+			email: payload.email,
+			name: payload.name || "Volunteer",
+			image: payload.image || "",
+		};
+	} catch {
+		return res
+			.status(401)
+			.json({ message: "Your session has expired. Please log in again." });
+	}
+	next();
+}
+
+// Loads the event named in the URL, or responds with 404
+async function loadEvent(req, res, next) {
+	const _id = parseId(req.params.id);
+	req.event = _id && (await events.findOne({ _id }));
+	if (!req.event) return res.status(404).json({ message: "Event not found." });
+	next();
+}
+
+// ---------- App ----------
+const app = express();
+app.use(cors({ origin: CLIENT_URL }));
+app.use(express.json({ limit: "50kb" }));
 
 app.get("/", (req, res) => {
-	res.send("Hello World from PH..");
+	res.json({ status: "ok", service: "Shobuj Circle API" });
 });
 
-// post product
-try {
-	app.post("/product", async (req, res) => {
-		const data = req.body;
-		const result = await productsCollection.insertOne(data);
-		res.send(result);
-	});
-} catch (error) {
-	console.log("error: ", error);
-	res.status(500).send("Internal Server Error");
-}
-
-// patch product by id
-try {
-	app.patch("/product/:id", async (req, res) => {
-		const id = req.params.id;
-		const data = req.body;
-		const result = await productsCollection.updateOne(
-			{ _id: new ObjectId(id) },
-			{ $set: data },
-		);
-		res.send(result);
-	});
-} catch (error) {
-	console.log("error: ", error);
-	res.status(500).send("Internal Server Error");
-}
-
-// get all products
-try {
-	app.get("/products", async (req, res) => {
-		const products = await productsCollection.find({}).toArray();
-		res.send(products);
-	});
-} catch (error) {
-	console.log("error: ", error);
-	res.status(500).send("Internal Server Error");
-}
-
-// get product by id
-try {
-	app.get("/product/:id", async (req, res) => {
-		const id = req.params.id;
-		const product = await productsCollection.findOne({ _id: new ObjectId(id) });
-		res.send(product);
-	});
-} catch (error) {
-	console.log("error: ", error);
-	res.status(500).send("Internal Server Error");
-}
-
-// delete product by id
-try {
-	app.delete("/product/:id", async (req, res) => {
-		const id = req.params.id;
-		const result = await productsCollection.deleteOne({
-			_id: new ObjectId(id),
-		});
-		res.send(result);
-	});
-} catch (error) {
-	console.log("error: ", error);
-	res.status(500).send("Internal Server Error");
-}
-
-app.listen(port, () => {
-	console.log(`Example app listening on port ${port}`);
+// ---------- Routes ----------
+// Public: upcoming events, soonest first. ?limit=6 is used by the home page
+app.get("/api/events", async (req, res) => {
+	const limit = Math.min(
+		Math.max(Math.trunc(Number(req.query.limit)) || 0, 0),
+		100,
+	);
+	const list = await events
+		.find({ eventDate: { $gte: today() } })
+		.sort({ eventDate: 1, createdAt: -1 })
+		.limit(limit) // 0 means no limit
+		.toArray();
+	res.json(list.map(toPublic));
 });
+
+// ---------- Errors ----------
+app.use((req, res) => {
+	res.status(404).json({ message: "Route not found." });
+});
+
+app.use((error, req, res, next) => {
+	console.error(error);
+	const status = error.status || 500;
+	res.status(status).json({
+		message:
+			status < 500 ? "Invalid request." : "Something went wrong on our side.",
+	});
+});
+
+// ---------- Start ----------
+await client.connect();
+await events.createIndex({ eventDate: 1 });
+await events.createIndex({ creatorEmail: 1 });
+await joins.createIndex({ eventId: 1, userEmail: 1 }, { unique: true });
+app.listen(PORT, () => console.log(`API running on port ${PORT}`));
