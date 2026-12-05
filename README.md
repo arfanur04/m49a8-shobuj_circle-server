@@ -2,7 +2,7 @@
 
 REST API for **Shobuj Circle**, a platform to create, join and track community service events.
 
-- **Live API:** `https://m49a8-shobuj-circle-client.vercel.app`
+- **Live API:** <https://m49a8-shobuj-circle-client.vercel.app>
 - **Client repository:** <https://github.com/arfanur04/m49a8-shobuj_circle-client>
 
 ## ✨ Features
