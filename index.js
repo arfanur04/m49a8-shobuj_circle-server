@@ -215,6 +215,31 @@ app.post("/api/events", requireAuth, async (req, res) => {
 	res.status(201).json({ _id: insertedId });
 });
 
+// Private: join an event
+app.post("/api/events/:id/join", requireAuth, loadEvent, async (req, res) => {
+	if (req.event.eventDate < today()) {
+		return res
+			.status(400)
+			.json({ message: "This event has already taken place." });
+	}
+	try {
+		await joins.insertOne({
+			eventId: req.event._id,
+			userEmail: req.user.email,
+			userName: req.user.name,
+			userImage: req.user.image,
+			joinedAt: new Date(),
+		});
+	} catch (error) {
+		if (error.code === 11000)
+			return res
+				.status(409)
+				.json({ message: "You have already joined this event." });
+		throw error;
+	}
+	res.status(201).json({ message: "Joined." });
+});
+
 // ---------- Errors ----------
 app.use((req, res) => {
 	res.status(404).json({ message: "Route not found." });
